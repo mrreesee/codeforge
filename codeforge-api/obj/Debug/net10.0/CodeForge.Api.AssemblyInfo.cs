@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("CodeForge.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+578d57a294c6ae49cc01e5b8b2c257cbfd2b8cda")]
 [assembly: System.Reflection.AssemblyProductAttribute("CodeForge.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("CodeForge.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React from 'react';
 import { Hash, Volume2, Plus, Search, Bell, Settings } from 'lucide-react';
 import { CollaborationProvider } from '../components/CollaborationProvider';
 import dynamic from 'next/dynamic';
@@ -10,6 +10,10 @@ import { AuthModal } from '../components/AuthModal';
 import { LocalExplorer } from '../components/LocalExplorer';
 import { IntegratedTerminal } from '../components/IntegratedTerminal';
 import { CreateChannelModal } from '../components/CreateChannelModal';
+import { ActionServerModal } from '../components/ActionServerModal';
+import { useAppStore } from '../store/useAppStore';
+import { Toaster } from 'react-hot-toast';
+import { ChatPanel } from '../components/ChatPanel';
 
 const CollaborativeEditor = dynamic<{ language: string; channelId: string }>(
   () => import('../components/CollaborativeEditor').then((mod) => mod.CollaborativeEditor),
@@ -17,42 +21,78 @@ const CollaborativeEditor = dynamic<{ language: string; channelId: string }>(
 );
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<'Code' | 'Terminal'>('Code');
-  const [editorLanguage, setEditorLanguage] = useState<string>('typescript');
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [username, setUsername] = useState<string>('Developer');
-  const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
+  const {
+    activeTab, setActiveTab,
+    editorLanguage, setEditorLanguage,
+    isAuthenticated, setIsAuthenticated,
+    username, setUsername,
+    isCheckingAuth, setIsCheckingAuth,
+    serverId, setServerId, channels, setChannels,
+    activeChannelId, setActiveChannelId,
+    activeChannelName, setActiveChannelName,
+    isCreateChannelModalOpen, setIsCreateChannelModalOpen,
+    userServers, setUserServers,
+    isActionServerModalOpen, setIsActionServerModalOpen
+  } = useAppStore();
 
-  // Phase 5: Voice & Channel Management
-  const serverId = "00000000-0000-0000-0000-000000000001"; // MVP default server
-  const [channels, setChannels] = useState<{ id: string; name: string; type: string }[]>([]);
-  const [activeChannelId, setActiveChannelId] = useState<string>("00000000-0000-0000-0000-000000000001");
-  const [activeChannelName, setActiveChannelName] = useState<string>("general-ui");
-  const [isCreateChannelModalOpen, setIsCreateChannelModalOpen] = useState(false);
-
-  const fetchChannels = async () => {
+  const fetchChannels = React.useCallback(async () => {
+    if (!serverId) return;
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5152";
-      const res = await fetch(`${apiUrl}/api/v1/servers/${serverId}/channels`);
+      const token = localStorage.getItem('codeforge_token');
+      const res = await fetch(`${apiUrl}/api/v1/servers/${serverId}/channels`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
       if (res.ok) {
         const data = await res.json();
         setChannels(data);
+        if (data.length > 0 && !activeChannelId) {
+          setActiveChannelId(data[0].id);
+          setActiveChannelName(data[0].name);
+        }
       }
     } catch (e) {
       console.error("[Channels] Fetch Error:", e);
     }
-  };
+  }, [serverId, setChannels, activeChannelId, setActiveChannelId, setActiveChannelName]);
+
+  const fetchServers = React.useCallback(async () => {
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5152";
+      const token = localStorage.getItem('codeforge_token');
+      if (!token) return;
+
+      const res = await fetch(`${apiUrl}/api/v1/servers/me`, {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setUserServers(data);
+        if (data.length > 0 && !serverId) {
+          setServerId(data[0].id);
+        }
+      }
+    } catch (e) {
+      console.error("[Servers] Fetch Error:", e);
+    }
+  }, [setUserServers, serverId, setServerId]);
 
   React.useEffect(() => {
-    fetchChannels();
     const token = localStorage.getItem('codeforge_token');
     const storedUsername = localStorage.getItem('codeforge_username');
     if (token) {
       setIsAuthenticated(true);
       if (storedUsername) setUsername(storedUsername);
+      fetchServers();
     }
     setIsCheckingAuth(false);
-  }, []);
+  }, [fetchServers, setIsAuthenticated, setIsCheckingAuth, setUsername]);
+
+  React.useEffect(() => {
+    if (isAuthenticated && serverId) {
+      fetchChannels();
+    }
+  }, [isAuthenticated, serverId, fetchChannels]);
 
   if (isCheckingAuth) {
     return <div className="h-screen w-full bg-[#18181B] flex items-center justify-center text-gray-400">Loading CodeForge...</div>;
@@ -64,17 +104,39 @@ export default function Home() {
 
   return (
     <CollaborationProvider>
+      <Toaster position="bottom-right" toastOptions={{ style: { background: '#27272A', color: '#fff' } }} />
       <div className="flex h-screen w-full bg-[#1E1E1E] text-gray-300 font-sans overflow-hidden selection:bg-indigo-500/30">
 
         {/* 1. Server Sidebar (Discord Style) */}
-        <div className="w-[72px] min-w-[72px] bg-[#18181B] flex flex-col items-center py-4 gap-3 border-r border-[#27272A]/50 z-20 shadow-xl">
-          <div className="w-12 h-12 bg-indigo-600 rounded-2xl flex items-center justify-center text-white font-bold cursor-pointer hover:rounded-xl transition-all duration-300 shadow-lg shadow-indigo-600/20">
-            CF
-          </div>
-          <div className="w-8 h-[2px] bg-[#27272A] rounded"></div>
+        <div className="w-[72px] min-w-[72px] bg-[#18181B] flex flex-col items-center py-4 gap-3 border-r border-[#27272A]/50 z-20 shadow-xl overflow-y-auto custom-scrollbar">
+
+          {userServers.map((server) => (
+            <div
+              key={server.id}
+              onClick={() => {
+                setServerId(server.id);
+                setActiveChannelId(''); // Reset channel when switching server
+              }}
+              className={`w-12 h-12 rounded-[24px] hover:rounded-xl transition-all duration-300 flex items-center justify-center text-white font-bold cursor-pointer relative group ${serverId === server.id ? 'bg-indigo-600 rounded-xl shadow-lg shadow-indigo-600/20' : 'bg-[#27272A] hover:bg-indigo-500'}`}
+              title={server.name}
+            >
+              {server.name.substring(0, 2).toUpperCase()}
+              {/* Active Indicator Pin */}
+              {serverId === server.id && (
+                <div className="absolute -left-3 w-1.5 h-10 bg-white rounded-r-md"></div>
+              )}
+              {serverId !== server.id && (
+                <div className="absolute -left-3 w-1.5 h-0 bg-white rounded-r-md transition-all duration-300 group-hover:h-5"></div>
+              )}
+            </div>
+          ))}
+
+          <div className="w-8 h-[2px] bg-[#27272A] rounded my-1"></div>
+
           <div
-            onClick={() => setIsCreateChannelModalOpen(true)}
-            className="w-12 h-12 bg-[#27272A] hover:bg-indigo-500 hover:text-white rounded-[24px] hover:rounded-xl transition-all duration-300 flex items-center justify-center cursor-pointer text-green-500 hover:shadow-lg"
+            onClick={() => setIsActionServerModalOpen(true)}
+            className="w-12 h-12 bg-[#27272A] hover:bg-green-500 hover:text-white rounded-[24px] hover:rounded-xl transition-all duration-300 flex items-center justify-center cursor-pointer text-green-500 hover:shadow-lg"
+            title="Add a Server"
           >
             <Plus size={24} />
           </div>
@@ -82,8 +144,8 @@ export default function Home() {
 
         {/* 2. Channel Sidebar (Rooms) */}
         <div className="w-64 min-w-[256px] bg-[#222225] flex flex-col border-r border-[#27272A]/50 z-10">
-          <div className="h-14 flex items-center px-4 font-bold text-gray-100 border-b border-[#27272A]/50 shadow-sm cursor-pointer hover:bg-[#27272A]/30 transition-colors">
-            Dream Team Server
+          <div className="h-14 flex items-center px-4 font-bold text-gray-100 border-b border-[#27272A]/50 shadow-sm cursor-pointer hover:bg-[#27272A]/30 transition-colors truncate">
+            {userServers.find(s => s.id === serverId)?.name || 'Loading Server...'}
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-6 custom-scrollbar">
@@ -221,18 +283,20 @@ export default function Home() {
           </div>
         </div>
 
-        {/* 4. Voice Channel Sidebar Right */}
+        {/* 4. Right Sidebars */}
+        <ChatPanel />
         <VoiceChannel channelName="Architecture Sync" />
 
       </div>
 
-      {isCreateChannelModalOpen && (
+      {isCreateChannelModalOpen && serverId && (
         <CreateChannelModal
           serverId={serverId}
           onClose={() => setIsCreateChannelModalOpen(false)}
           onChannelCreated={fetchChannels}
         />
       )}
+      {isActionServerModalOpen && <ActionServerModal />}
     </CollaborationProvider>
   );
 }
